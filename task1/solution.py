@@ -68,8 +68,12 @@ def solution(rules):
 
     # None means "no successor": we reached the last letter of the chain.
     while current is not None:
+        # Defensive guard: with the Stage 1 checks in place this can never
+        # fire (revisiting a letter would need it to have two predecessors,
+        # which was already rejected). It is kept so the loop is guaranteed
+        # to terminate even if those earlier checks are ever changed.
         if current in visited:
-            return IMPOSSIBLE  # we came back to a letter: a cycle exists
+            return IMPOSSIBLE
         visited.add(current)
         result.append(current)
         current = next_letter.get(current)
