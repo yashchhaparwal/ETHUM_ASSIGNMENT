@@ -44,10 +44,29 @@ retrying stay blocked indefinitely.
 The per-client version keeps one queue per client.
 
 **Assumption:** timestamps are in non-decreasing order (for
-`rejected_per_client`, within each client). Unsorted input is not detected.
+`rejected_per_client`, within each client).
 
 **Fractional timestamps:** the boundary is exact for integers. With floats,
 rounding in `t - W` can affect a request that lands exactly on the boundary.
+
+## Input validation
+
+Invalid input raises an error instead of returning a misleading result.
+
+| Input | Error |
+| --- | --- |
+| `N` not an integer | `TypeError` |
+| `N` negative | `ValueError` |
+| `W` not a number | `TypeError` |
+| `W` negative or NaN | `ValueError` |
+| timestamp not a number | `TypeError` |
+| timestamp NaN, infinite or out of order | `ValueError` |
+| request not a two-item tuple or list, or unhashable `client_id` | `TypeError` |
+
+Booleans are not accepted as numbers. These are valid: empty input, `N = 0`
+(rejects everything), `W = 0` (the window is empty, so nothing is rejected when
+`N > 0`), `W = float("inf")` (accepted requests never expire) and negative
+timestamps.
 
 ## Complexity
 
