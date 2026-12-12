@@ -49,5 +49,18 @@ def solution(rules):
         letters.add(a)
         letters.add(b)
 
-    # Stage 2 (find the starting letter) and Stage 3 (traverse) come next.
-    raise NotImplementedError("Stage 2 and 3 are not implemented yet")
+    # Stage 2: the first letter of the word is the only one nobody points to,
+    # i.e. a letter that never appears as a value in previous_letter.
+    # At most 26 letters, so this scan is O(1) with respect to n.
+    starts = [letter for letter in letters if letter not in previous_letter]
+
+    # 0 starts: every letter has a predecessor, so the rules form a closed
+    #           loop (e.g. A>B, B>A) and there is no first letter.
+    # 2+ starts: several chains exist, so the rules describe several words.
+    if len(starts) != 1:
+        return IMPOSSIBLE
+    start = starts[0]
+
+    # Stage 3 (walk the chain from `start`, detect cycles, check every
+    # letter was visited) comes next.
+    raise NotImplementedError("Stage 3 is not implemented yet")
