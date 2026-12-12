@@ -61,6 +61,23 @@ def solution(rules):
         return IMPOSSIBLE
     start = starts[0]
 
-    # Stage 3 (walk the chain from `start`, detect cycles, check every
-    # letter was visited) comes next.
-    raise NotImplementedError("Stage 3 is not implemented yet")
+    # Stage 3: walk the chain from `start`, following next_letter.
+    result = []        # letters in word order
+    visited = set()    # letters already placed, to detect a loop
+    current = start
+
+    # None means "no successor": we reached the last letter of the chain.
+    while current is not None:
+        if current in visited:
+            return IMPOSSIBLE  # we came back to a letter: a cycle exists
+        visited.add(current)
+        result.append(current)
+        current = next_letter.get(current)
+
+    # The walk covers only the chain that begins at `start`. If some letters
+    # were never reached (e.g. a separate loop C>D, D>C), the rules do not
+    # describe exactly one word.
+    if len(visited) != len(letters):
+        return IMPOSSIBLE
+
+    return "".join(result)
