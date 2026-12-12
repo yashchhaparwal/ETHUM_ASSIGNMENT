@@ -83,6 +83,18 @@ def test_non_string_rule_does_not_crash():
     assert solution([42]) == IMPOSSIBLE
 
 
+@pytest.mark.parametrize("bad_rule", ["A>B\n", " A>B", "A>B ", "A > B", "A>\tB"])
+def test_whitespace_is_rejected_not_trimmed(bad_rule):
+    # Decision: whitespace makes a rule malformed (see README).
+    assert solution([bad_rule]) == IMPOSSIBLE
+
+
+def test_dict_input_uses_its_keys():
+    # Documents current behaviour, not a feature: iterating a dict yields its
+    # keys, so the rules are read from the keys.
+    assert solution({"A>B": 1, "B>C": 2}) == "ABC"
+
+
 # --- Limits ----------------------------------------------------------------
 
 def test_all_26_letters():
