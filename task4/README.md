@@ -3,7 +3,8 @@
 FastAPI + SQLite + SQLAlchemy.
 
 **Stage 1 (done):** project setup, `Event` table, `GET /health`.
-Receiving and delivering events is not implemented yet.
+**Stage 2 (done):** `POST /events` saves an event, `GET /events/{id}` reads it.
+Delivering events is not implemented yet.
 
 ## Setup
 
@@ -40,6 +41,7 @@ On startup the app creates `webhooks.db` and its tables.
 | `app/schemas.py` | API request/response shapes |
 | `app/main.py` | FastAPI app and routes |
 | `tests/test_health.py` | Health endpoint test |
+| `tests/test_events.py` | Event endpoint tests |
 | `pytest.ini` | Lets tests import `app` |
 
 ## Notes
