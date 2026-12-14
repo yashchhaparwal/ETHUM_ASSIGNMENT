@@ -106,11 +106,33 @@ def test_successful_delivery_marks_event_delivered(sessions, worker, destination
     request = destination.requests[0]
     assert request.method == "POST"
     assert str(request.url) == DESTINATION_URL
-    assert json.loads(request.content) == {"order_id": 1}
+    assert json.loads(request.content) == {
+        "id": event_id,
+        "type": "test",
+        "payload": {"order_id": 1},
+    }
     event = load(sessions, event_id)
     assert event.status == EventStatus.delivered
     assert event.attempts == 1
     assert event.next_attempt_at is None
+
+
+def test_whole_event_is_forwarded_on_every_attempt(
+    sessions, worker, destination, clock
+):
+    """Regression test: only the payload used to be sent."""
+    body = {"id": "evt_123", "type": "lead.created", "payload": {"name": "John"}}
+    with sessions.begin() as db:
+        db.add(Event(**body))
+
+    destination.reply = 503
+    worker.run_once()
+    clock.now += timedelta(hours=1)
+    destination.reply = 200
+    worker.run_once()
+
+    sent = [json.loads(request.content) for request in destination.requests]
+    assert sent == [body, body]  # the first try and the retry
 
 
 @pytest.mark.parametrize("status_code", [500, 503])

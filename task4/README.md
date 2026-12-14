@@ -68,7 +68,8 @@ Failed attempts are logged in the server terminal.
 ## Delivery and retries
 
 A background thread checks the database every second and sends each due
-event's `payload` to `https://httpbin.org/status/200,500,503`.
+event (`id`, `type` and `payload`) as JSON to
+`https://httpbin.org/status/200,500,503`.
 
 - A 2xx response marks the event `delivered`.
 - Any other response, or a network error, schedules a retry after about 2, 4, 8

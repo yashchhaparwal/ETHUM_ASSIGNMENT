@@ -112,21 +112,22 @@ class DeliveryWorker:
             event = db.get(Event, event_id)
             if event is None or event.status != EventStatus.pending:
                 return
-            payload, attempts = event.payload, event.attempts
+            body = {"id": event.id, "type": event.type, "payload": event.payload}
+            attempts = event.attempts
 
         # No session is open here: a slow request must not hold a transaction.
-        error = self._send(payload)
+        error = self._send(body)
 
         self._record_result(event_id, attempts + 1, error)
 
-    def _send(self, payload: dict) -> str | None:
-        """POST the payload. Return None on success, else what went wrong."""
+    def _send(self, body: dict) -> str | None:
+        """POST the event. Return None on success, else what went wrong."""
         try:
-            response = self.client.post(DESTINATION_URL, json=payload)
+            response = self.client.post(DESTINATION_URL, json=body)
         except httpx2.HTTPError as exc:  # timeouts, refused connections, etc.
             return f"{type(exc).__name__}: {exc}"
         except Exception as exc:
-            # A bug or an unsendable payload. Count it, so it can't loop forever.
+            # A bug or an unsendable event. Count it, so it can't loop forever.
             logger.exception("Unexpected error while sending")
             return f"{type(exc).__name__}: {exc}"
 
