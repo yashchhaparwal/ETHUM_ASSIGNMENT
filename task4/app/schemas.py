@@ -57,6 +57,12 @@ class EventAccepted(EventRead):
     duplicate: bool = False  # True if this id had already been stored
 
 
+class SummaryResponse(BaseModel):
+    """Response of GET /events/failed/summary."""
+
+    summary: str
+
+
 class StatsResponse(BaseModel):
     """Response of GET /stats: number of events in each status."""
 

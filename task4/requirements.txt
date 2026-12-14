@@ -3,3 +3,5 @@ uvicorn==0.44.0
 SQLAlchemy==2.0.51
 pytest==9.1.1
 httpx2==2.18.1  # sends events; also used by FastAPI's TestClient
+google-genai==3.9.0  # Gemini summary of failed events
+python-dotenv==1.2.4  # lets uvicorn read .env (--env-file)

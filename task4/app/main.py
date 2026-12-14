@@ -17,7 +17,9 @@ from app.schemas import (
     EventRead,
     HealthResponse,
     StatsResponse,
+    SummaryResponse,
 )
+from app.summary import SummaryError, latest_failures, summarize
 
 
 def build_worker() -> DeliveryWorker:
@@ -79,6 +81,19 @@ def stats(db: Session = Depends(get_db)):
     for status, count in db.execute(query):
         counts[status.value] = count
     return counts
+
+
+@app.get("/events/failed/summary", response_model=SummaryResponse)
+def failed_summary(db: Session = Depends(get_db)):
+    """Summarise the latest failed events in plain English."""
+    failures = latest_failures(db)
+    db.close()  # do not hold the database while waiting for Gemini
+    if not failures:
+        return {"summary": "No events have failed."}  # nothing to ask Gemini
+    try:
+        return {"summary": summarize(failures)}
+    except SummaryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
 
 @app.get("/events/{event_id}", response_model=EventRead)

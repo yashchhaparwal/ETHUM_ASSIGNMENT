@@ -32,6 +32,7 @@ Tests mock all HTTP calls and never wait for real backoff delays.
 | `GET /events/{id}` | The event with `status`, `attempts`, `last_error` and `next_attempt_at`; 404 if unknown |
 | `GET /stats` | `{"pending": 0, "delivered": 0, "failed": 0}` |
 | `GET /health` | `{"status": "ok"}` |
+| `GET /events/failed/summary` | `{"summary": "..."}`, written by Gemini (see below) |
 
 Body of `POST /events`:
 
@@ -76,6 +77,39 @@ event (`id`, `type` and `payload`) as JSON to
   and 16 seconds, plus up to 50% random jitter.
 - After the fifth failed attempt the event is `failed`.
 
+## Failure summary (bonus, Gemini)
+
+`GET /events/failed/summary` asks Google Gemini to describe the 20 most
+recently received `failed` events in plain English.
+
+1. Create a free API key at https://aistudio.google.com/apikey.
+2. Create `task4/.env` (it is ignored by Git) containing:
+
+   ```
+   GEMINI_API_KEY=your-key-here
+   ```
+
+3. Start the server with that file:
+
+   ```bash
+   python -m uvicorn app.main:app --env-file .env
+   ```
+
+`GEMINI_MODEL` optionally overrides the default, `gemini-3.5-flash-lite`.
+
+| Situation | Response |
+| --- | --- |
+| No failed events | 200, without calling Gemini |
+| `GEMINI_API_KEY` not set | 503 |
+| Gemini error or empty reply | 502 |
+| Gemini timeout | 504 |
+
+Only each event's id, type, attempt count and last error are sent, never the
+payload. That text is passed as data, with instructions telling the model not
+to obey anything in it. This lowers the risk of prompt injection but cannot
+remove it, so treat the summary as untrusted text. Google may use free-tier
+content to improve its products, so do not send real customer data.
+
 ## Design choices
 
 - **Duplicates:** `id` is the primary key. The service inserts first and treats
@@ -107,11 +141,13 @@ event (`id`, `type` and `payload`) as JSON to
 | --- | --- |
 | `app/main.py` | FastAPI app, routes, worker startup |
 | `app/delivery.py` | Background worker and retry logic |
+| `app/summary.py` | Gemini summary of failed events |
 | `app/models.py` | `events` table |
 | `app/schemas.py` | Request and response shapes |
 | `app/database.py` | Engine and sessions |
 | `tests/test_events.py` | Validation, duplicates, stats |
 | `tests/test_delivery.py` | Delivery, retries, restart |
+| `tests/test_summary.py` | Failure summary, with Gemini mocked |
 | `tests/test_health.py` | Health check |
 
 All times are stored in UTC without a time zone.
