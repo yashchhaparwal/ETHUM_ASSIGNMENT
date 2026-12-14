@@ -2,20 +2,33 @@
 
 from contextlib import asynccontextmanager
 
+import httpx2
 from fastapi import Depends, FastAPI, HTTPException
 from sqlalchemy.orm import Session
 
-from app.database import Base, engine, get_db
+from app.database import Base, SessionLocal, engine, get_db
+from app.delivery import REQUEST_TIMEOUT_SECONDS, DeliveryWorker
 from app.models import Event  # importing also registers the table on Base
 from app.schemas import EventCreate, EventRead, HealthResponse
 
 
+def build_worker() -> DeliveryWorker:
+    """Create the real worker. Tests replace this function."""
+    client = httpx2.Client(timeout=REQUEST_TIMEOUT_SECONDS)
+    return DeliveryWorker(SessionLocal, client)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Code before "yield" runs once, when the server starts."""
+    """Code before "yield" runs at server startup, code after it at shutdown."""
     # Creates missing tables. It does NOT change tables that already exist.
     Base.metadata.create_all(bind=engine)
-    yield
+    worker = build_worker()
+    worker.start()  # picks up any events left pending by an earlier run
+    try:
+        yield
+    finally:
+        worker.stop()
 
 
 app = FastAPI(title="Webhook Ingestion Service", lifespan=lifespan)
