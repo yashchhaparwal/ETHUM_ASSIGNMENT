@@ -91,7 +91,7 @@ class DeliveryWorker:
                 # One broken event must not block the ones behind it.
                 logger.exception("Could not process event %s", event_id)
 
-    def _due_event_ids(self) -> list[int]:
+    def _due_event_ids(self) -> list[str]:
         query = (
             select(Event.id)
             .where(
@@ -101,13 +101,13 @@ class DeliveryWorker:
                     Event.next_attempt_at <= self.clock(),
                 ),
             )
-            .order_by(Event.id)
+            .order_by(Event.created_at, Event.id)  # oldest first
             .limit(BATCH_SIZE)
         )
         with self.session_factory() as db:
             return list(db.scalars(query))
 
-    def _deliver(self, event_id: int) -> None:
+    def _deliver(self, event_id: str) -> None:
         with self.session_factory() as db:
             event = db.get(Event, event_id)
             if event is None or event.status != EventStatus.pending:
@@ -135,7 +135,7 @@ class DeliveryWorker:
             return f"HTTP {response.status_code}"
         return None
 
-    def _record_result(self, event_id: int, attempts: int, error: str | None) -> None:
+    def _record_result(self, event_id: str, attempts: int, error: str | None) -> None:
         changes = {"attempts": attempts, "next_attempt_at": None}
         if error is None:
             changes["status"] = EventStatus.delivered

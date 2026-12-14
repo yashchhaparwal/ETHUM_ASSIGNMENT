@@ -31,7 +31,9 @@ class Event(Base):
 
     __tablename__ = "events"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Chosen by the sender. Being the primary key, the database itself refuses
+    # a second row with the same id, even for simultaneous requests.
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
     type: Mapped[str] = mapped_column(String(100))
     payload: Mapped[dict] = mapped_column(JSON)
     status: Mapped[EventStatus] = mapped_column(

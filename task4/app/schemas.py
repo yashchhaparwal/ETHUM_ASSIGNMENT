@@ -7,6 +7,15 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.models import EventStatus
 
+# Limited to characters that are safe to use in the GET /events/{id} URL.
+EventId = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        max_length=100,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+    ),
+]
 EventType = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
 ]
@@ -21,6 +30,7 @@ class HealthResponse(BaseModel):
 class EventCreate(BaseModel):
     """Request body of POST /events: what the sender may set."""
 
+    id: EventId
     type: EventType
     payload: dict[str, Any]
 
@@ -31,7 +41,7 @@ class EventRead(BaseModel):
     # Lets FastAPI build this from a database object, not only from a dict.
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
+    id: str
     type: str
     payload: dict[str, Any]
     status: EventStatus
@@ -39,3 +49,17 @@ class EventRead(BaseModel):
     last_error: str | None
     next_attempt_at: datetime | None
     created_at: datetime
+
+
+class EventAccepted(EventRead):
+    """Response of POST /events."""
+
+    duplicate: bool = False  # True if this id had already been stored
+
+
+class StatsResponse(BaseModel):
+    """Response of GET /stats: number of events in each status."""
+
+    pending: int
+    delivered: int
+    failed: int

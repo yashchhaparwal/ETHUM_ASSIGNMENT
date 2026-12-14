@@ -3,13 +3,21 @@
 from contextlib import asynccontextmanager
 
 import httpx2
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import Base, SessionLocal, engine, get_db
 from app.delivery import REQUEST_TIMEOUT_SECONDS, DeliveryWorker
-from app.models import Event  # importing also registers the table on Base
-from app.schemas import EventCreate, EventRead, HealthResponse
+from app.models import Event, EventStatus  # importing also registers the table
+from app.schemas import (
+    EventAccepted,
+    EventCreate,
+    EventRead,
+    HealthResponse,
+    StatsResponse,
+)
 
 
 def build_worker() -> DeliveryWorker:
@@ -40,18 +48,41 @@ def health():
     return {"status": "ok"}
 
 
-@app.post("/events", response_model=EventRead, status_code=201)
-def create_event(data: EventCreate, db: Session = Depends(get_db)):
-    """Save a received event. It starts as "pending"."""
-    event = Event(type=data.type, payload=data.payload)
+@app.post("/events", response_model=EventAccepted, status_code=201)
+def create_event(data: EventCreate, response: Response, db: Session = Depends(get_db)):
+    """Save a received event: 201 if it is new, 200 if it is a duplicate."""
+    event = Event(id=data.id, type=data.type, payload=data.payload)
     db.add(event)
-    db.commit()
-    db.refresh(event)  # reload to get id, created_at and the other defaults
-    return event
+    duplicate = False
+    try:
+        # Insert first and handle the refusal. Checking "does it exist?" first
+        # would let two simultaneous requests both answer "no".
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        event = db.get(Event, data.id)
+        if event is None:  # the insert failed for some other reason
+            raise
+        duplicate = True
+        response.status_code = 200  # not an error, so senders stop resending
+
+    result = EventAccepted.model_validate(event)
+    result.duplicate = duplicate
+    return result
+
+
+@app.get("/stats", response_model=StatsResponse)
+def stats(db: Session = Depends(get_db)):
+    """Count the events in each status."""
+    counts = {status.value: 0 for status in EventStatus}  # include the zeros
+    query = select(Event.status, func.count()).group_by(Event.status)
+    for status, count in db.execute(query):
+        counts[status.value] = count
+    return counts
 
 
 @app.get("/events/{event_id}", response_model=EventRead)
-def read_event(event_id: int, db: Session = Depends(get_db)):
+def read_event(event_id: str, db: Session = Depends(get_db)):
     """Return one event, or 404 if there is no such id."""
     event = db.get(Event, event_id)
     if event is None:

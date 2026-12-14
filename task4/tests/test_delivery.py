@@ -1,5 +1,6 @@
 """Tests for background delivery. No real HTTP requests and no real waiting."""
 
+import itertools
 import json
 import threading
 from datetime import datetime, timedelta
@@ -82,12 +83,14 @@ def worker(sessions, clock, destination):
     )
 
 
+event_numbers = itertools.count(1)
+
+
 def add_event(sessions, **values):
+    event_id = f"evt_{next(event_numbers):03d}"
     with sessions.begin() as db:
-        event = Event(type="test", payload={"order_id": 1}, **values)
-        db.add(event)
-        db.flush()
-        return event.id
+        db.add(Event(id=event_id, type="test", payload={"order_id": 1}, **values))
+    return event_id
 
 
 def load(sessions, event_id):
@@ -290,7 +293,8 @@ def test_post_does_not_wait_for_delivery(monkeypatch, engine, sessions):
 
     with TestClient(main.app) as client:
         try:
-            response = client.post("/events", json={"type": "a", "payload": {}})
+            body = {"id": "evt_slow", "type": "a", "payload": {}}
+            response = client.post("/events", json=body)
             assert response.status_code == 201
             assert started.wait(timeout=5)
 
