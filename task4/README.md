@@ -1,51 +1,116 @@
 # Task 4: Webhook Ingestion Service
 
-FastAPI + SQLite + SQLAlchemy.
+Receives events over HTTP, stores them in SQLite and forwards them in the
+background, with retries. Built with FastAPI and SQLAlchemy.
 
-**Stage 1 (done):** project setup, `Event` table, `GET /health`.
-**Stage 2 (done):** `POST /events` saves an event, `GET /events/{id}` reads it.
-Delivering events is not implemented yet.
+## Run it
 
-## Setup
+Python 3.10+. From the `task4` folder:
 
-Run from the `task4` folder (PowerShell):
-
-```powershell
+```bash
 python -m venv .venv
-.\.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\activate             # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python -m uvicorn app.main:app
 ```
 
-## Run
+The server runs at http://127.0.0.1:8000, with interactive docs at `/docs`.
+`webhooks.db` is created in the folder you start from, so always start from
+`task4`.
+
+```bash
+python -m pytest
+```
+
+Tests mock all HTTP calls and never wait for real backoff delays.
+
+## API
+
+| Request | Response |
+| --- | --- |
+| `POST /events` | 201 for a new event, 200 with `"duplicate": true` for a repeated id, 422 for a bad body |
+| `GET /events/{id}` | The event with `status`, `attempts`, `last_error` and `next_attempt_at`; 404 if unknown |
+| `GET /stats` | `{"pending": 0, "delivered": 0, "failed": 0}` |
+| `GET /health` | `{"status": "ok"}` |
+
+Body of `POST /events`:
+
+```json
+{"id": "evt_123", "type": "lead.created", "payload": {"name": "Sara"}}
+```
+
+- `id`: 1 to 100 characters: letters, digits and `_ . : -`, starting with a
+  letter or digit.
+- `type`: 1 to 100 characters.
+- `payload`: any JSON object.
+
+Try it in PowerShell (run it twice to see the duplicate response):
 
 ```powershell
-.\.venv\Scripts\python -m uvicorn app.main:app --reload
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/events `
+  -ContentType application/json `
+  -Body '{"id":"evt_123","type":"lead.created","payload":{"name":"Sara"}}'
+Invoke-RestMethod http://127.0.0.1:8000/events/evt_123
+Invoke-RestMethod http://127.0.0.1:8000/stats
 ```
 
-- Health check: http://127.0.0.1:8000/health
-- Interactive API docs: http://127.0.0.1:8000/docs
+Or with curl (macOS, Linux, Git Bash):
 
-On startup the app creates `webhooks.db` and its tables.
-
-## Test
-
-```powershell
-.\.venv\Scripts\python -m pytest
+```bash
+curl -i -X POST http://127.0.0.1:8000/events \
+  -H "Content-Type: application/json" \
+  -d '{"id":"evt_123","type":"lead.created","payload":{"name":"Sara"}}'
+curl http://127.0.0.1:8000/stats
 ```
+
+Failed attempts are logged in the server terminal.
+
+## Delivery and retries
+
+A background thread checks the database every second and sends each due
+event's `payload` to `https://httpbin.org/status/200,500,503`.
+
+- A 2xx response marks the event `delivered`.
+- Any other response, or a network error, schedules a retry after about 2, 4, 8
+  and 16 seconds, plus up to 50% random jitter.
+- After the fifth failed attempt the event is `failed`.
+
+## Design choices
+
+- **Duplicates:** `id` is the primary key. The service inserts first and treats
+  a refusal as a duplicate, so two simultaneous requests cannot both succeed.
+  The first version of the event is kept.
+- **Restarts:** the database is the queue. An event stays `pending` until its
+  result is saved, so a new process simply picks it up.
+- **No transaction is held during an HTTP call,** so a slow destination does
+  not lock the database.
+- **At-least-once delivery:** if the process stops after sending but before
+  saving, the event is sent again. Receivers should tolerate duplicates.
+
+## Three changes before production
+
+1. **Authenticate senders.** Anyone who can reach the service can post events.
+   I would verify an HMAC signature on each request, limit the body size and
+   require HTTPS.
+2. **Scale delivery safely.** One thread sends one event at a time, so a slow
+   destination delays the rest, and a second server process could send the same
+   event twice. I would move to PostgreSQL and separate workers that claim rows
+   with `SELECT ... FOR UPDATE SKIP LOCKED` and a time-limited lease.
+3. **Make failures visible and recoverable.** I would add structured logs,
+   metrics and alerts for the backlog and failure rate, an endpoint to replay
+   `failed` events, and database migrations (there are none today).
 
 ## Layout
 
 | File | Purpose |
 | --- | --- |
-| `app/database.py` | Engine, sessions, base class |
-| `app/models.py` | `Event` table |
-| `app/schemas.py` | API request/response shapes |
-| `app/main.py` | FastAPI app and routes |
-| `tests/test_health.py` | Health endpoint test |
-| `tests/test_events.py` | Event endpoint tests |
-| `pytest.ini` | Lets tests import `app` |
+| `app/main.py` | FastAPI app, routes, worker startup |
+| `app/delivery.py` | Background worker and retry logic |
+| `app/models.py` | `events` table |
+| `app/schemas.py` | Request and response shapes |
+| `app/database.py` | Engine and sessions |
+| `tests/test_events.py` | Validation, duplicates, stats |
+| `tests/test_delivery.py` | Delivery, retries, restart |
+| `tests/test_health.py` | Health check |
 
-## Notes
-
-- All datetimes are stored as UTC without time zone information.
-- There are no migrations. If you change a model, delete `webhooks.db` so it
-  is recreated.
+All times are stored in UTC without a time zone.
